@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>QR Camera — Proof of Concept</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#657087; --line:#e4e8ef; --bg:#f4f6fa; --card:#fff; --accent:#315efb; --accent2:#2047d7; --good:#087a55; --bad:#b42318; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif; }
+    .wrap { width:min(920px, calc(100% - 28px)); margin:34px auto; }
+    .top { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+    .logo { width:44px; height:44px; display:grid; place-items:center; border-radius:14px; background:#e9efff; font-size:23px; }
+    h1 { font-size:clamp(22px,4vw,30px); margin:0; letter-spacing:-.4px; }
+    .sub { color:var(--muted); margin:4px 0 0; font-size:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:clamp(18px,4vw,28px); box-shadow:0 10px 30px #1720330a; }
+    .desktop-grid { display:grid; grid-template-columns:1fr 290px; gap:28px; align-items:center; }
+    @media(max-width:680px){ .desktop-grid{grid-template-columns:1fr;} .qr-side{order:-1;} }
+    .qr-side { background:#f8faff; border:1px solid #e5ebff; border-radius:18px; min-height:280px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:18px; text-align:center; }
+    #qrcode { background:#fff; padding:12px; border-radius:12px; min-width:220px; min-height:220px; display:grid; place-items:center; }
+    #qrcode img, #qrcode canvas { max-width:100%; height:auto; }
+    .qr-placeholder { color:#8a94a8; font-size:14px; max-width:190px; }
+    .field { display:block; margin:16px 0; }
+    .field span { display:block; font-weight:650; font-size:14px; margin-bottom:7px; }
+    input[type=url], input[type=text] { width:100%; border:1px solid #cfd6e2; border-radius:12px; padding:13px 14px; font:inherit; color:var(--ink); background:#fff; direction:ltr; text-align:left; outline:none; }
+    input:focus { border-color:var(--accent); box-shadow:0 0 0 3px #315efb18; }
+    .hint { color:var(--muted); font-size:13px; line-height:1.65; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
+    button, .file-btn { border:0; border-radius:12px; padding:12px 17px; font:inherit; font-weight:700; cursor:pointer; }
+    button.primary { color:white; background:var(--accent); }
+    button.primary:hover { background:var(--accent2); }
+    button.secondary, .file-btn { background:#eef2f8; color:#25314a; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .note { border-radius:12px; background:#fff8e8; border:1px solid #f4dfaa; color:#76510b; padding:12px 14px; font-size:13px; line-height:1.65; margin-top:18px; }
+    .status { margin-top:14px; border-radius:12px; padding:11px 13px; font-size:13px; line-height:1.6; background:#f1f4f8; color:#47536a; overflow-wrap:anywhere; }
+    .status.good { background:#eaf8f1; color:var(--good); }
+    .status.bad { background:#fff0ef; color:var(--bad); }
+    .camera-box { background:#101827; border-radius:16px; overflow:hidden; min-height:180px; display:grid; place-items:center; position:relative; }
+    video { width:100%; max-height:430px; object-fit:cover; display:block; }
+    .camera-placeholder { color:#d6deeb; padding:30px 18px; text-align:center; font-size:14px; line-height:1.7; }
+    .preview-wrap { margin-top:16px; display:none; }
+    .preview-wrap img { width:100%; max-height:430px; object-fit:contain; background:#111827; border-radius:14px; }
+    .mobile-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .mobile-actions button { width:100%; }
+    .full { width:100%; margin-top:12px; }
+    .small-title { font-size:17px; margin:0 0 8px; }
+    .hidden { display:none !important; }
+    footer { color:#8a93a5; font-size:12px; text-align:center; margin:18px 0 4px; }
+    @media(max-width:420px){ .mobile-actions{grid-template-columns:1fr;} }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <div class="logo">📷</div>
+      <div><h1>QR Camera</h1><p class="sub">تجربة أولية لفتح الكاميرا واختيار صورة من الموبايل</p></div>
+    </header>
+
+    <section id="desktopView" class="card hidden">
+      <div class="desktop-grid">
+        <div>
+          <h2 class="small-title">اعرض QR Code على شاشة الكمبيوتر</h2>
+          <p class="hint">انشر ملف الصفحة على استضافة Static تدعم HTTPS، ثم الصق رابط الصفحة المنشورة هنا. الـ QR هيفتح نفس الصفحة في وضع الموبايل.</p>
+          <label class="field">
+            <span>رابط الصفحة بعد النشر</span>
+            <input id="pageUrl" type="url" placeholder="https://your-site.netlify.app/" autocomplete="url">
+          </label>
+          <label class="field">
+            <span>رابط استقبال الصورة (اختياري — POST endpoint)</span>
+            <input id="uploadUrlDesktop" type="url" placeholder="https://example.com/upload" autocomplete="url">
+          </label>
+          <div class="actions">
+            <button id="makeQr" class="primary">إنشاء QR Code</button>
+            <button id="copyPage" class="secondary" type="button">نسخ رابط الموبايل</button>
+          </div>
+          <div id="desktopStatus" class="status" aria-live="polite">املأ رابط الصفحة المنشورة لإنشاء QR.</div>
+          <div class="note"><strong>مهم:</strong> لو فتحت الملف مباشرة من الكمبيوتر (file://)، الموبايل مش هيقدر يوصل له. لازم ترفعه على استضافة HTTPS مثل GitHub Pages أو Netlify.</div>
+        </div>
+        <aside class="qr-side">
+          <div id="qrcode"><div class="qr-placeholder">الـ QR Code هيظهر هنا بعد إدخال رابط الصفحة المنشورة</div></div>
+          <p class="hint" style="margin:12px 0 0">امسح الكود بكاميرا الموبايل</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="mobileView" class="card hidden">
+      <h2 class="small-title">التقط صورة أو اختارها من المعرض</h2>
+      <p class="hint">اسمح باستخدام الكاميرا، أو اختار صورة محفوظة على الموبايل.</p>
+      <div class="camera-box" id="cameraBox">
+        <video id="video" autoplay playsinline muted class="hidden"></video>
+        <div id="cameraPlaceholder" class="camera-placeholder">الكاميرا هتظهر هنا بعد الضغط على «تشغيل الكاميرا».<br>لازم الصفحة تكون مفتوحة عبر HTTPS.</div>
+      </div>
+      <div class="mobile-actions">
+        <button id="startCamera" class="primary">تشغيل الكاميرا</button>
+        <button id="takePhoto" class="secondary" disabled>التقط الصورة</button>
+        <button id="chooseGallery" class="secondary">اختيار من المعرض</button>
+        <button id="clearPhoto" class="secondary" disabled>إلغاء الصورة</button>
+      </div>
+      <input id="galleryInput" type="file" accept="image/*" hidden>
+      <div id="previewWrap" class="preview-wrap">
+        <p class="hint">معاينة الصورة المختارة:</p>
+        <img id="preview" alt="معاينة الصورة">
+      </div>
+      <label class="field">
+        <span>رابط استقبال الصورة (POST endpoint)</span>
+        <input id="uploadUrlMobile" type="url" placeholder="https://example.com/upload" autocomplete="url">
+      </label>
+      <button id="uploadButton" class="primary full" disabled>إرسال الصورة</button>
+      <div id="mobileStatus" class="status" aria-live="polite">ابدأ بتشغيل الكاميرا أو اختار صورة من المعرض.</div>
+      <div class="note"><strong>حدود الديمو:</strong> الصفحة تقدر تفتح الكاميرا وتختار صورة من غير Backend. إرسال الصورة يحتاج رابط API يستقبل طلب POST بصيغة multipart/form-data، والسيرفر لازم يسمح بالطلب من دومين الصفحة (CORS).</div>
+    </section>
+
+    <footer>Proof of Concept — لا يتم حفظ الصور داخل الصفحة أو رفعها لأي جهة تلقائيًا.</footer>
+  </main>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const isMobileMode = params.get('mobile') === '1';
+      const $ = (id) => document.getElementById(id);
+      const desktop = $('desktopView');
+      const mobile = $('mobileView');
+      let stream = null;
+      let selectedBlob = null;
+      let selectedName = 'photo.jpg';
+      let previewUrl = null;
+
+      const setStatus = (el, message, kind = '') => {
+        el.textContent = message;
+        el.className = 'status' + (kind ? ' ' + kind : '');
+      };
+      const stopCamera = () => {
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        stream = null;
+        $('video').srcObject = null;
+        $('video').classList.add('hidden');
+        $('cameraPlaceholder').classList.remove('hidden');
+        $('takePhoto').disabled = true;
+      };
+      const showPreview = (blob, name) => {
+        selectedBlob = blob;
+        selectedName = name || 'photo.jpg';
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(blob);
+        $('preview').src = previewUrl;
+        $('previewWrap').style.display = 'block';
+        $('uploadButton').disabled = false;
+        $('clearPhoto').disabled = false;
+        setStatus($('mobileStatus'), 'الصورة جاهزة. اكتب رابط الاستقبال واضغط «إرسال الصورة».', 'good');
+      };
+
+      if (isMobileMode) {
+        mobile.classList.remove('hidden');
+        const endpointFromQr = params.get('upload') || '';
+        $('uploadUrlMobile').value = endpointFromQr;
+
+        $('startCamera').addEventListener('click', async () => {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setStatus($('mobileStatus'), 'المتصفح لا يدعم تشغيل الكاميرا من الصفحة. جرّب HTTPS أو استخدم «اختيار من المعرض».', 'bad');
+            return;
+          }
+          try {
+            stopCamera();
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: { facingMode: { ideal: 'environment' } }
+            });
+            $('video').srcObject = stream;
+            $('video').classList.remove('hidden');
+            $('cameraPlaceholder').classList.add('hidden');
+            $('takePhoto').disabled = false;
+            setStatus($('mobileStatus'), 'الكاميرا تعمل. اضغط «التقط الصورة» عند الاستعداد.', 'good');
+          } catch (err) {
+            let msg = 'تعذر فتح الكاميرا.';
+            if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) msg = 'إذن الكاميرا مرفوض. اسمح للمتصفح باستخدام الكاميرا من إعدادات الموقع.';
+            else if (err && err.name === 'NotFoundError') msg = 'لم يتم العثور على كاميرا متاحة.';
+            setStatus($('mobileStatus'), msg + ' تقدر تستخدم اختيار صورة من المعرض.', 'bad');
+          }
+        });
+
+        $('takePhoto').addEventListener('click', () => {
+          const video = $('video');
+          if (!video.videoWidth || !video.videoHeight) {
+            setStatus($('mobileStatus'), 'استنى لحظة لحد ما صورة الكاميرا تظهر.', 'bad');
+            return;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(blob => {
+            if (blob) showPreview(blob, 'camera-capture.jpg');
+            else setStatus($('mobileStatus'), 'حصلت مشكلة أثناء تجهيز الصورة.', 'bad');
+          }, 'image/jpeg', 0.9);
+          stopCamera();
+        });
+
+        $('chooseGallery').addEventListener('click', () => $('galleryInput').click());
+        $('galleryInput').addEventListener('change', (event) => {
+          const file = event.target.files && event.target.files[0];
+          if (!file) return;
+          if (!file.type.startsWith('image/')) {
+            setStatus($('mobileStatus'), 'اختار ملف صورة صالح.', 'bad');
+            return;
+          }
+          stopCamera();
+          showPreview(file, file.name);
+        });
+
+        $('clearPhoto').addEventListener('click', () => {
+          selectedBlob = null;
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          previewUrl = null;
+          $('preview').removeAttribute('src');
+          $('previewWrap').style.display = 'none';
+          $('uploadButton').disabled = true;
+          $('clearPhoto').disabled = true;
+          $('galleryInput').value = '';
+          setStatus($('mobileStatus'), 'تم إلغاء الصورة. تقدر تلتقط صورة جديدة أو تختار من المعرض.');
+        });
+
+        $('uploadButton').addEventListener('click', async () => {
+          const endpoint = $('uploadUrlMobile').value.trim();
+          if (!selectedBlob) {
+            setStatus($('mobileStatus'), 'اختار صورة الأول.', 'bad');
+            return;
+          }
+          if (!endpoint) {
+            setStatus($('mobileStatus'), 'مفيش رابط استقبال محدد. الصورة موجودة في المعاينة فقط؛ أضف POST endpoint لاستقبالها فعليًا.', 'bad');
+            $('uploadUrlMobile').focus();
+            return;
+          }
+          try {
+            new URL(endpoint);
+          } catch (_) {
+            setStatus($('mobileStatus'), 'رابط الاستقبال غير صحيح. استخدم رابطًا كاملًا يبدأ بـ https://', 'bad');
+            return;
+          }
+          const data = new FormData();
+          data.append('photo', selectedBlob, selectedName);
+          data.append('source', 'qr-camera-poc');
+          $('uploadButton').disabled = true;
+          setStatus($('mobileStatus'), 'جاري إرسال الصورة إلى الرابط المحدد…');
+          try {
+            const response = await fetch(endpoint, { method: 'POST', body: data });
+            const bodyText = await response.text();
+            if (!response.ok) throw new Error('HTTP ' + response.status + (bodyText ? ' — ' + bodyText.slice(0, 220) : ''));
+            setStatus($('mobileStatus'), 'تم إرسال الطلب بنجاح. استجابة السيرفر: ' + (bodyText || 'HTTP ' + response.status).slice(0, 350), 'good');
+          } catch (err) {
+            const extra = err && err.message ? err.message : 'خطأ غير معروف';
+            setStatus($('mobileStatus'), 'فشل الإرسال: ' + extra + '. تأكد أن الرابط يستقبل POST وأن إعدادات CORS تسمح لصفحة الديمو بالاتصال به.', 'bad');
+          } finally {
+            $('uploadButton').disabled = !selectedBlob;
+          }
+        });
+
+        window.addEventListener('pagehide', stopCamera);
+      } else {
+        desktop.classList.remove('hidden');
+        const current = new URL(location.href);
+        if (current.protocol === 'https:' || current.protocol === 'http:') {
+          current.searchParams.set('mobile', '1');
+          $('pageUrl').value = current.href;
+        }
+        $('makeQr').addEventListener('click', () => {
+          const raw = $('pageUrl').value.trim();
+          if (!raw) {
+            setStatus($('desktopStatus'), 'اكتب رابط الصفحة بعد نشرها على HTTPS الأول.', 'bad');
+            return;
+          }
+          let target;
+          try { target = new URL(raw); }
+          catch (_) { setStatus($('desktopStatus'), 'الرابط غير صحيح. اكتب رابطًا كاملًا يبدأ بـ https://', 'bad'); return; }
+          if (target.protocol !== 'https:' && target.hostname !== 'localhost') {
+            setStatus($('desktopStatus'), 'استخدم رابط HTTPS حتى تعمل الكاميرا على الموبايل.', 'bad');
+            return;
+          }
+          target.searchParams.set('mobile', '1');
+          const upload = $('uploadUrlDesktop').value.trim();
+          if (upload) target.searchParams.set('upload', upload);
+          else target.searchParams.delete('upload');
+          const qr = $('qrcode');
+          qr.innerHTML = '';
+          if (typeof QRCode === 'undefined') {
+            qr.innerHTML = '<div class="qr-placeholder">تعذر تحميل مولّد QR. تأكد من اتصال الإنترنت ثم أعد تحميل الصفحة.</div>';
+            setStatus($('desktopStatus'), 'تعذر تحميل مكتبة QR من CDN. جرّب اتصال الإنترنت ثم أعد المحاولة.', 'bad');
+            return;
+          }
+          new QRCode(qr, { text: target.href, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+          $('pageUrl').dataset.mobileUrl = target.href;
+          setStatus($('desktopStatus'), 'تم إنشاء QR. امسحه بالموبايل لفتح صفحة التصوير. الرابط: ' + target.href, 'good');
+        });
+        $('copyPage').addEventListener('click', async () => {
+          const value = $('pageUrl').dataset.mobileUrl || $('pageUrl').value.trim();
+          if (!value) { setStatus($('desktopStatus'), 'اكتب رابط الصفحة الأول.', 'bad'); return; }
+          try { await navigator.clipboard.writeText(value); setStatus($('desktopStatus'), 'تم نسخ الرابط.', 'good'); }
+          catch (_) { setStatus($('desktopStatus'), 'تعذر النسخ تلقائيًا. انسخ الرابط من خانة الرابط يدويًا.'); }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
